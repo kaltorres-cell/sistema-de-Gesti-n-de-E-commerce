@@ -1,0 +1,121 @@
+version: "3.9"
+
+services:
+  users-db:
+    image: postgres:16-alpine
+    container_name: users-db
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: usersdb
+    ports:
+      - "5433:5432"
+    volumes:
+      - users_db_data:/var/lib/postgresql/data
+    networks:
+      - ecommerce-net
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  orders-db:
+    image: postgres:16-alpine
+    container_name: orders-db
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: ordersdb
+    ports:
+      - "5434:5432"
+    volumes:
+      - orders_db_data:/var/lib/postgresql/data
+    networks:
+      - ecommerce-net
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  products-db:
+    image: mongo:7
+    container_name: products-db
+    ports:
+      - "27018:27017"
+    volumes:
+      - products_db_data:/data/db
+    networks:
+      - ecommerce-net
+
+  users-service:
+    build: ./users-service
+    container_name: users-service
+    depends_on:
+      users-db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: "postgres://postgres:postgres@users-db:5432/usersdb?sslmode=disable"
+      PORT: "8081"
+    ports:
+      - "8081:8081"
+    networks:
+      - ecommerce-net
+
+  products-service:
+    build: ./products-service
+    container_name: products-service
+    depends_on:
+      - products-db
+    environment:
+      MONGO_URI: "mongodb://products-db:27017"
+      MONGO_DB: "productsdb"
+      PORT: "8082"
+    ports:
+      - "8082:8082"
+    networks:
+      - ecommerce-net
+
+  orders-service:
+    build: ./orders-service
+    container_name: orders-service
+    depends_on:
+      orders-db:
+        condition: service_healthy
+      users-service:
+        condition: service_started
+      products-service:
+        condition: service_started
+    environment:
+      DATABASE_URL: "postgres://postgres:postgres@orders-db:5432/ordersdb?sslmode=disable"
+      USERS_SERVICE_URL: "http://users-service:8081"
+      PRODUCTS_SERVICE_URL: "http://products-service:8082"
+      PORT: "8083"
+    ports:
+      - "8083:8083"
+    networks:
+      - ecommerce-net
+
+  dashboard:
+    image: nginx:alpine
+    container_name: dashboard
+    volumes:
+      - ./dashboard:/usr/share/nginx/html:ro
+    ports:
+      - "8080:80"
+    depends_on:
+      - users-service
+      - products-service
+      - orders-service
+    networks:
+      - ecommerce-net
+
+networks:
+  ecommerce-net:
+    driver: bridge
+
+volumes:
+  users_db_data:
+  orders_db_data:
+  products_db_data:

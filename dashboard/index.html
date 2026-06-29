@@ -1,0 +1,291 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<title>E-commerce · Panel de Microservicios</title>
+<style>
+  :root{
+    --bg: #fdf6f0;
+    --baby-pink: #f9d5e0;
+    --baby-blue: #cde7f0;
+    --baby-mint: #d6f0e0;
+    --baby-lilac: #e6d9f2;
+    --baby-yellow: #fdf0d5;
+    --text: #6b5b6e;
+    --card: #ffffff;
+    --accent: #f4a6c0;
+    --shadow: rgba(180,150,170,0.25);
+  }
+  *{box-sizing:border-box;}
+  body{
+    margin:0;
+    font-family: 'Trebuchet MS', 'Segoe UI', sans-serif;
+    background: linear-gradient(135deg, var(--bg), var(--baby-blue));
+    color: var(--text);
+    min-height:100vh;
+  }
+  header{
+    text-align:center;
+    padding: 30px 10px 10px;
+  }
+  header h1{
+    margin:0;
+    font-size: 28px;
+    color:#9b7ea8;
+  }
+  header p{ color:#a98ca0; }
+  .grid{
+    display:grid;
+    grid-template-columns: repeat(auto-fit, minmax(300px,1fr));
+    gap:20px;
+    padding:20px 30px 50px;
+    max-width:1200px;
+    margin:0 auto;
+  }
+  .card{
+    background:var(--card);
+    border-radius:18px;
+    padding:20px;
+    box-shadow: 0 8px 20px var(--shadow);
+    border: 2px solid transparent;
+  }
+  .card.users{ border-color: var(--baby-pink); }
+  .card.products{ border-color: var(--baby-mint); }
+  .card.orders{ border-color: var(--baby-lilac); }
+
+  .card h2{
+    margin-top:0;
+    font-size:18px;
+    display:flex; align-items:center; gap:8px;
+  }
+  .badge{
+    display:inline-block;
+    font-size:11px;
+    padding:3px 10px;
+    border-radius:12px;
+    margin-left:auto;
+  }
+  .badge.ok{ background: var(--baby-mint); color:#3f7d5d;}
+  .badge.fail{ background:#fcd9d9; color:#b04848;}
+
+  input, button, select{
+    border-radius:10px;
+    border:1px solid #e8d8e0;
+    padding:8px 10px;
+    font-size:13px;
+    margin:4px 2px;
+  }
+  input{ width:100%; }
+  button{
+    background: var(--accent);
+    color:white;
+    border:none;
+    cursor:pointer;
+    font-weight:bold;
+    transition: transform 0.15s;
+  }
+  button:hover{ transform: scale(1.04); }
+
+  .row{ display:flex; gap:6px; flex-wrap:wrap; margin-bottom:8px;}
+  .row > *{ flex:1; }
+
+  ul.list{
+    list-style:none;
+    padding:0;
+    margin:10px 0 0;
+    max-height:220px;
+    overflow-y:auto;
+  }
+  ul.list li{
+    background: var(--bg);
+    border-radius:10px;
+    padding:8px 10px;
+    margin-bottom:6px;
+    font-size:13px;
+    display:flex;
+    justify-content:space-between;
+    align-items:center;
+  }
+  ul.list li button{
+    background:#f3b6cc;
+    padding:3px 8px;
+    font-size:11px;
+  }
+  small{ color:#b39bb0; }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>🍼 Panel de E-commerce · Microservicios</h1>
+  <p>Usuarios (Go+PostgreSQL) · Productos (Go+MongoDB) · Pedidos (Go orquestador)</p>
+</header>
+
+<div class="grid">
+
+  <!-- USUARIOS -->
+  <div class="card users">
+    <h2>👤 Usuarios <span id="users-badge" class="badge">...</span></h2>
+    <div class="row">
+      <input id="user-name" placeholder="Nombre">
+      <input id="user-email" placeholder="Email">
+    </div>
+    <button onclick="createUser()">Crear usuario</button>
+    <button onclick="loadUsers()">Recargar</button>
+    <ul id="users-list" class="list"></ul>
+  </div>
+
+  <!-- PRODUCTOS -->
+  <div class="card products">
+    <h2>📦 Productos <span id="products-badge" class="badge">...</span></h2>
+    <div class="row">
+      <input id="product-name" placeholder="Nombre">
+      <input id="product-price" placeholder="Precio" type="number">
+      <input id="product-stock" placeholder="Stock" type="number">
+    </div>
+    <button onclick="createProduct()">Crear producto</button>
+    <button onclick="loadProducts()">Recargar</button>
+    <ul id="products-list" class="list"></ul>
+  </div>
+
+  <!-- PEDIDOS -->
+  <div class="card orders">
+    <h2>🧾 Pedidos <span id="orders-badge" class="badge">...</span></h2>
+    <div class="row">
+      <input id="order-user-id" placeholder="ID de Usuario" type="number">
+      <input id="order-product-id" placeholder="ID de Producto">
+      <input id="order-qty" placeholder="Cantidad" type="number" value="1">
+    </div>
+    <button onclick="createOrder()">Crear pedido</button>
+    <button onclick="loadOrders()">Recargar</button>
+    <ul id="orders-list" class="list"></ul>
+    <small>El pedido valida usuario y producto, descuenta stock y calcula el total automáticamente.</small>
+  </div>
+
+</div>
+
+<script>
+// Ajusta estas URLs si despliegas en otro host
+const USERS_API = "http://localhost:8081";
+const PRODUCTS_API = "http://localhost:8082";
+const ORDERS_API = "http://localhost:8083";
+
+async function checkHealth(url, badgeId){
+  try{
+    const res = await fetch(url + "/health");
+    document.getElementById(badgeId).textContent = res.ok ? "● activo" : "● error";
+    document.getElementById(badgeId).className = "badge " + (res.ok ? "ok" : "fail");
+  }catch(e){
+    document.getElementById(badgeId).textContent = "● sin conexión";
+    document.getElementById(badgeId).className = "badge fail";
+  }
+}
+
+async function loadUsers(){
+  checkHealth(USERS_API, "users-badge");
+  const res = await fetch(USERS_API + "/users");
+  const data = await res.json();
+  const list = document.getElementById("users-list");
+  list.innerHTML = "";
+  (data || []).forEach(u => {
+    const li = document.createElement("li");
+    li.innerHTML = `<span>#${u.id} · ${u.name} (${u.email})</span>
+      <button onclick="deleteUser(${u.id})">x</button>`;
+    list.appendChild(li);
+  });
+}
+
+async function createUser(){
+  const name = document.getElementById("user-name").value;
+  const email = document.getElementById("user-email").value;
+  if(!name || !email) return alert("Completa nombre y email");
+  await fetch(USERS_API + "/users", {
+    method:"POST", headers:{"Content-Type":"application/json"},
+    body: JSON.stringify({name, email})
+  });
+  document.getElementById("user-name").value = "";
+  document.getElementById("user-email").value = "";
+  loadUsers();
+}
+
+async function deleteUser(id){
+  await fetch(USERS_API + "/users/" + id, { method:"DELETE" });
+  loadUsers();
+}
+
+async function loadProducts(){
+  checkHealth(PRODUCTS_API, "products-badge");
+  const res = await fetch(PRODUCTS_API + "/products");
+  const data = await res.json();
+  const list = document.getElementById("products-list");
+  list.innerHTML = "";
+  (data || []).forEach(p => {
+    const li = document.createElement("li");
+    li.innerHTML = `<span>${p.name} · $${p.price} · stock:${p.stock}<br><small>${p.id}</small></span>
+      <button onclick="deleteProduct('${p.id}')">x</button>`;
+    list.appendChild(li);
+  });
+}
+
+async function createProduct(){
+  const name = document.getElementById("product-name").value;
+  const price = parseFloat(document.getElementById("product-price").value);
+  const stock = parseInt(document.getElementById("product-stock").value);
+  if(!name || isNaN(price) || isNaN(stock)) return alert("Completa todos los campos");
+  await fetch(PRODUCTS_API + "/products", {
+    method:"POST", headers:{"Content-Type":"application/json"},
+    body: JSON.stringify({name, price, stock})
+  });
+  document.getElementById("product-name").value = "";
+  document.getElementById("product-price").value = "";
+  document.getElementById("product-stock").value = "";
+  loadProducts();
+}
+
+async function deleteProduct(id){
+  await fetch(PRODUCTS_API + "/products/" + id, { method:"DELETE" });
+  loadProducts();
+}
+
+async function loadOrders(){
+  checkHealth(ORDERS_API, "orders-badge");
+  const res = await fetch(ORDERS_API + "/orders");
+  const data = await res.json();
+  const list = document.getElementById("orders-list");
+  list.innerHTML = "";
+  (data || []).forEach(o => {
+    const li = document.createElement("li");
+    li.innerHTML = `<span>#${o.id} · usuario ${o.user_id} · total $${o.total} · ${o.status}</span>`;
+    list.appendChild(li);
+  });
+}
+
+async function createOrder(){
+  const user_id = parseInt(document.getElementById("order-user-id").value);
+  const product_id = document.getElementById("order-product-id").value;
+  const quantity = parseInt(document.getElementById("order-qty").value);
+  if(isNaN(user_id) || !product_id || isNaN(quantity)) return alert("Completa todos los campos");
+  const res = await fetch(ORDERS_API + "/orders", {
+    method:"POST", headers:{"Content-Type":"application/json"},
+    body: JSON.stringify({ user_id, items:[{ product_id, quantity }] })
+  });
+  if(!res.ok){
+    const msg = await res.text();
+    return alert("Error creando pedido: " + msg);
+  }
+  loadOrders();
+  loadProducts();
+}
+
+loadUsers();
+loadProducts();
+loadOrders();
+setInterval(() => {
+  checkHealth(USERS_API, "users-badge");
+  checkHealth(PRODUCTS_API, "products-badge");
+  checkHealth(ORDERS_API, "orders-badge");
+}, 8000);
+</script>
+
+</body>
+</html>
